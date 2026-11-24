@@ -251,3 +251,15 @@ def test_limit_proposals_stage_dismiss_and_snooze(client):
     rb = respx.post(f"{BASE_URL}/v1/agents/regressions/rollback%3Aa1%3A4%3A3/snooze").mock(return_value=httpx.Response(200, json={"success": True, "data": {}}))
     client.agents.snooze_regression("rollback:a1:4:3", days=7, reason="later")
     assert json.loads(rb.calls.last.request.content) == {"days": 7, "reason": "later"}
+
+
+@respx.mock
+def test_replay_a_proposal_waits_longer_and_is_never_retried(client):
+    body = {"proposal_id": "rollback:a1:4:3", "replayed": 2, "finished": 1, "simulated_calls": 2, "cost_usd": 0.07, "runs": [], "caveats": ["Only the opening message of each run is replayed."]}
+    ok = respx.post(f"{BASE_URL}/v1/agents/regressions/rollback%3Aa1%3A4%3A3/replay").mock(return_value=httpx.Response(200, json={"success": True, "data": body}))
+    out = client.agents.replay_regression("rollback:a1:4:3")
+    assert out["finished"] == 1 and out["caveats"] and json.loads(ok.calls.last.request.content) == {}
+    boom = respx.post(f"{BASE_URL}/v1/agents/limit-proposals/limit%3Aa1%3Asteps%3A20/replay").mock(return_value=httpx.Response(503, json={"success": False, "error": {"code": "UNAVAILABLE", "message": "down"}}))
+    with pytest.raises(LiyaEngineAPIError):
+        client.agents.replay_limit_proposal("limit:a1:steps:20")
+    assert boom.call_count == 1

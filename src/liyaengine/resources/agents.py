@@ -109,6 +109,10 @@ def _query(**params: Any) -> str:
     return f"?{urlencode(pairs)}" if pairs else ""
 
 
+# A replay runs the model on up to five failed runs, so it waits longer than the default and is never retried.
+_REPLAY_S = 300.0
+
+
 class AgentsResource:
     """Standalone Agents — composes Intents/Workflows/Tools/Knowledge as
     capabilities. Mirrors the full /v1/agents surface (see openapi.yaml):
@@ -166,6 +170,22 @@ class AgentsResource:
         highest limit. Timeouts and cost limits are never proposed. `days` is 7 to 90 (default 30)."""
         suffix = f"?{urlencode({'days': days})}" if days is not None else ""
         return cast(Dict[str, Any], self._http.get(f"/v1/agents/limit-proposals{suffix}"))
+
+    def replay_regression(self, proposal_id: str) -> Dict[str, Any]:
+        """Try a roll-back proposal on up to 5 recent runs that failed: the older version is replayed on them, and the result
+        says how many got to the end (`finished` of `replayed`, each run's `before` and `after`). It changes nothing and saves
+        nothing (no run, trace or memory entry). Only read-only tools run (knowledge search, calculate, classify, extract);
+        every other tool answers with a stand-in and is counted in `simulated_calls`. Only the opening message of each run is
+        replayed and guardrails are not applied, so read the result as a lead, not proof; `caveats` says so. Calls a model for
+        each run and is billed like any run (each held to $0.50, no new run after $2); never retried, so a failure never
+        bills twice. Needs a full-access key. Raises 400 `REPLAY_NOT_AVAILABLE` for a workflow, 409 `NOTHING_TO_REPLAY` or
+        `PROPOSAL_NOT_OPEN`."""
+        return cast(Dict[str, Any], self._http.post_long_running(f"/v1/agents/regressions/{quote(proposal_id, safe='')}/replay", {}, _REPLAY_S))
+
+    def replay_limit_proposal(self, proposal_id: str) -> Dict[str, Any]:
+        """Try a limit proposal the same way: the live version with the raised limit, replayed on recent runs that stopped at
+        that limit. See `replay_regression`."""
+        return cast(Dict[str, Any], self._http.post_long_running(f"/v1/agents/limit-proposals/{quote(proposal_id, safe='')}/replay", {}, _REPLAY_S))
 
     def stage_limit_proposal(self, proposal_id: str) -> Dict[str, Any]:
         """Stage a limit proposal: the raised limit goes into the agent's draft (added to one that exists), and nothing goes
