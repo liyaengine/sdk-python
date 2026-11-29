@@ -91,14 +91,72 @@ class EvalDatasetTemplate:
 
 
 @dataclass(frozen=True)
+class EvalSideEffect:
+    """Something running an agent or workflow could do for real: call one of your actions, notify, stop for approval, and so on."""
+
+    kind: str
+    count: int
+    label: str
+
+    @classmethod
+    def _from_dict(cls, data: Dict[str, Any]) -> "EvalSideEffect":
+        return cls(kind=data["kind"], count=data.get("count", 1), label=data.get("label", data["kind"]))
+
+
+@dataclass(frozen=True)
+class EvalSuiteTarget:
+    """What a suite runs, by name, as of the last read. Present when listing suites.
+
+    side_effects_status: "none" (nothing to accept), "acknowledged" (exactly this list was accepted), "needs_acknowledgement"
+    (not accepted yet) or "needs_review" (the target can now do more than was accepted, so a run is refused until it is accepted again).
+    """
+
+    type: str
+    id: Optional[str]
+    key: Optional[str]
+    name: str
+    exists: bool
+    side_effects: List[EvalSideEffect]
+    side_effects_status: str
+
+    @classmethod
+    def _from_dict(cls, data: Dict[str, Any]) -> "EvalSuiteTarget":
+        return cls(
+            type=data["type"], id=data.get("id"), key=data.get("key"), name=data.get("name", ""), exists=data.get("exists", True),
+            side_effects=[EvalSideEffect._from_dict(r) for r in data.get("side_effects", [])],
+            side_effects_status=data.get("side_effects_status", "none"),
+        )
+
+
+@dataclass(frozen=True)
+class EvalTargetOptions:
+    """Everything a suite can run. A prompt cannot run alone, so it is tested through the intents listed under bound_intents.
+
+    intents, agents, workflows and prompts are lists of dicts: agents and workflows carry ``id``, ``key``, ``name``, ``status``, ``domain_key``
+    and ``side_effects`` (a list of dicts with ``kind``, ``count``, ``label``); prompts carry ``bound_intents``.
+    """
+
+    intents: List[Dict[str, Any]]
+    agents: List[Dict[str, Any]]
+    workflows: List[Dict[str, Any]]
+    prompts: List[Dict[str, Any]]
+
+    @classmethod
+    def _from_dict(cls, data: Dict[str, Any]) -> "EvalTargetOptions":
+        return cls(intents=data.get("intents", []), agents=data.get("agents", []), workflows=data.get("workflows", []), prompts=data.get("prompts", []))
+
+
+@dataclass(frozen=True)
 class EvalSuite:
-    """Binds a Dataset to one specific (domain_key, intent_key); at most one custom scorer, either kind."""
+    """Binds a Dataset to one thing to run: an intent, an agent or a workflow. At most one custom scorer, either kind."""
 
     id: str
     tenant_id: str
     name: str
-    domain_key: str
-    intent_key: str
+    # For an intent, its domain. For an agent or workflow, the domain it belongs to, when it has one.
+    domain_key: Optional[str]
+    # Only an intent suite has one.
+    intent_key: Optional[str]
     dataset_id: str
     custom_scorer_expression: Optional[str]
     custom_scorer_label: Optional[str]
@@ -110,12 +168,19 @@ class EvalSuite:
     gate_policy: Optional[Dict[str, Any]]
     created_at: str
     updated_at: str
+    # "intent", "agent" or "workflow". A suite from before targets existed is an intent.
+    target_type: str = "intent"
+    # The agent or workflow id. None for an intent suite.
+    target_id: Optional[str] = None
+    # For an agent or workflow suite: whether the exact list of side effects was accepted.
+    side_effects_acknowledged: bool = False
+    target: Optional[EvalSuiteTarget] = None
 
     @classmethod
     def _from_dict(cls, data: Dict[str, Any]) -> "EvalSuite":
         return cls(
             id=data["id"], tenant_id=data["tenant_id"], name=data["name"],
-            domain_key=data["domain_key"], intent_key=data["intent_key"], dataset_id=data["dataset_id"],
+            domain_key=data.get("domain_key"), intent_key=data.get("intent_key"), dataset_id=data["dataset_id"],
             custom_scorer_expression=data.get("custom_scorer_expression"),
             custom_scorer_label=data.get("custom_scorer_label"),
             custom_scorer_webhook_url=data.get("custom_scorer_webhook_url"),
@@ -123,6 +188,9 @@ class EvalSuite:
             baseline_run_id=data.get("baseline_run_id"),
             gate_policy=data.get("gate_policy"),
             created_at=data["created_at"], updated_at=data["updated_at"],
+            target_type=data.get("target_type") or "intent", target_id=data.get("target_id"),
+            side_effects_acknowledged=bool(data.get("side_effects_acknowledged", False)),
+            target=EvalSuiteTarget._from_dict(data["target"]) if data.get("target") else None,
         )
 
 
@@ -357,29 +425,68 @@ class EvalCasesResource:
         self._http.delete(f"/v1/evals/cases/{quote(case_id)}")
 
 
+class EvalTargetsResource:
+    def __init__(self, http: HttpClient) -> None:
+        self._http = http
+
+    def list(self) -> EvalTargetOptions:
+        """What a suite can run, with what running each agent or workflow could do."""
+        return EvalTargetOptions._from_dict(self._http.get("/v1/evals/targets"))
+
+
 class EvalSuitesResource:
     def __init__(self, http: HttpClient) -> None:
         self._http = http
 
-    def list(self, *, domain_key: Optional[str] = None, intent_key: Optional[str] = None) -> List[EvalSuite]:
-        qs = _query(domain_key=domain_key, intent_key=intent_key)
+    def list(
+        self, *, domain_key: Optional[str] = None, intent_key: Optional[str] = None,
+        target_type: Optional[str] = None, target_id: Optional[str] = None,
+    ) -> List[EvalSuite]:
+        qs = _query(domain_key=domain_key, intent_key=intent_key, target_type=target_type, target_id=target_id)
         data = self._http.get(f"/v1/evals/suites{qs}")
         return [EvalSuite._from_dict(s) for s in data["suites"]]
 
     def create(
-        self, *, name: str, domain_key: str, intent_key: str, dataset_id: str,
+        self, *, name: str, dataset_id: str,
+        domain_key: Optional[str] = None, intent_key: Optional[str] = None,
+        agent_id: Optional[str] = None, workflow_id: Optional[str] = None,
+        target_type: Optional[str] = None, acknowledge_side_effects: Optional[bool] = None,
         custom_scorer_expression: Optional[str] = None, custom_scorer_label: Optional[str] = None,
         custom_scorer_webhook_url: Optional[str] = None, custom_scorer_webhook_secret: Optional[str] = None,
         gate_policy: Optional[Dict[str, Any]] = None,
     ) -> EvalSuite:
-        """A suite has at most one custom scorer — either an expression or a webhook, not both.
+        """Create a suite that runs an intent (``domain_key`` + ``intent_key``), an agent (``agent_id``) or a workflow (``workflow_id``).
+
+        ``target_type`` is worked out from which of those you pass, and may be given to be explicit. A suite takes only its own kind's fields.
+
+        An agent or workflow really runs during an evaluation. If it could do something real (call an action, send a notification, stop for
+        approval, start a workflow...), the API refuses with ``LiyaEngineAPIError`` code ``SIDE_EFFECTS_NOT_ACKNOWLEDGED`` and lists what could
+        happen in ``error.details["side_effects"]``, until ``acknowledge_side_effects=True``. Only that exact list is accepted: if the target later
+        gains a capability, runs are refused with ``SIDE_EFFECTS_CHANGED`` until it is acknowledged again (see ``update``).
+
+        A suite has at most one custom scorer — either an expression or a webhook, not both.
 
         gate_policy: e.g. {"schema_version": 1, "require_passed_outcome": True, "min_pass_rate": 0.8}
         — blocks promotion when a run's aggregate outcome/pass-rate/mean-score misses a threshold.
         See EvalRun.gate_decision on the runs this suite produces.
         """
-        body: Dict[str, Any] = {"name": name, "domain_key": domain_key, "intent_key": intent_key, "dataset_id": dataset_id}
+        kind = target_type or ("agent" if agent_id else "workflow" if workflow_id else "intent")
+        if kind not in ("intent", "agent", "workflow"):
+            raise ValueError('target_type must be "intent", "agent" or "workflow".')
+        needs = {"intent": "domain_key and intent_key", "agent": "agent_id", "workflow": "workflow_id"}[kind]
+        have = {"intent": bool(domain_key and intent_key), "agent": bool(agent_id), "workflow": bool(workflow_id)}[kind]
+        if not have:
+            raise ValueError(f"A {kind} suite needs {needs}.")
+        stray = {"intent": agent_id or workflow_id, "agent": workflow_id or domain_key or intent_key, "workflow": agent_id or domain_key or intent_key}[kind]
+        if stray:
+            raise ValueError(f"A {kind} suite takes only {needs}, not the fields of another kind.")
+        body: Dict[str, Any] = {"name": name, "dataset_id": dataset_id}
+        if kind == "intent":
+            body.update({"domain_key": domain_key, "intent_key": intent_key})
+        else:
+            body.update({"target_type": kind, "agent_id" if kind == "agent" else "workflow_id": agent_id or workflow_id})
         optional = {
+            "acknowledge_side_effects": acknowledge_side_effects,
             "custom_scorer_expression": custom_scorer_expression, "custom_scorer_label": custom_scorer_label,
             "custom_scorer_webhook_url": custom_scorer_webhook_url, "custom_scorer_webhook_secret": custom_scorer_webhook_secret,
             "gate_policy": gate_policy,
@@ -390,14 +497,19 @@ class EvalSuitesResource:
 
     def update(
         self, id: str, *, name: Optional[str] = None, dataset_id: Optional[str] = None,
+        acknowledge_side_effects: Optional[bool] = None,
         custom_scorer_expression: Optional[str] = None, custom_scorer_label: Optional[str] = None,
         custom_scorer_webhook_url: Optional[str] = None, custom_scorer_webhook_secret: Optional[str] = None,
         gate_policy: Optional[Dict[str, Any]] = None,
     ) -> EvalSuite:
-        """Does not allow changing domain_key/intent_key — that changes what the suite tests, which should be a new suite."""
+        """Does not allow changing what the suite runs — that is a new suite, with its own baseline.
+
+        ``acknowledge_side_effects`` is for an agent or workflow suite only: True accepts what the target can do now (a capability added since
+        needs this again), False withdraws the acknowledgement.
+        """
         body: Dict[str, Any] = {}
         optional = {
-            "name": name, "dataset_id": dataset_id, "custom_scorer_expression": custom_scorer_expression,
+            "acknowledge_side_effects": acknowledge_side_effects, "name": name, "dataset_id": dataset_id, "custom_scorer_expression": custom_scorer_expression,
             "custom_scorer_label": custom_scorer_label, "custom_scorer_webhook_url": custom_scorer_webhook_url,
             "custom_scorer_webhook_secret": custom_scorer_webhook_secret, "gate_policy": gate_policy,
         }
@@ -537,8 +649,8 @@ class EvalRunsResource:
 class EvaluationsResource:
     """
     Evaluation Studio — Datasets/Cases/Suites/Runs/Reviews, plus standalone scoring (score()).
-    Mirrors the full /v1/evals surface (see openapi.yaml). A Suite binds a Dataset to one intent;
-    suites.run() calls that intent for real and scores what it produces, while runs.submit()/score()
+    Mirrors the full /v1/evals surface (see openapi.yaml). A Suite binds a Dataset to one intent, agent or workflow;
+    suites.run() runs it for real and scores what it produces, while runs.submit()/score()
     score a response you already generated yourself.
     """
 
@@ -547,6 +659,7 @@ class EvaluationsResource:
         self.datasets = EvalDatasetsResource(http)
         self.cases = EvalCasesResource(http)
         self.suites = EvalSuitesResource(http)
+        self.targets = EvalTargetsResource(http)  # what a suite can run: intents, agents, workflows, prompts
         self.runs = EvalRunsResource(http)
         self.reviews = EvalReviewsResource(http)
 

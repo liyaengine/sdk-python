@@ -360,7 +360,7 @@ waiting = client.workflows.approvals.list(status="pending")
 
 ## Evaluations
 
-A Suite binds a Dataset to one specific intent; `suites.run()` calls that intent for real and scores what it produces. `runs.submit()`/`evaluations.score()` score a response you already generated yourself — no intent execution involved.
+A Suite binds a Dataset to one intent, agent or workflow; `suites.run()` runs it for real and scores what it produces. `runs.submit()`/`evaluations.score()` score a response you already generated yourself — no intent execution involved.
 
 ```python
 dataset = client.evaluations.datasets.create(
@@ -417,6 +417,39 @@ status = client.evaluations.suites.get_gate(suite.id)
 ```
 
 A suite with no `gate_policy` always resolves `gate_decision: "not_configured"` — it never blocks a pipeline on its own until you set one.
+
+### Run an agent or a workflow, not only an intent
+
+A suite runs one thing: an intent (as above), an agent or a workflow. `client.evaluations.targets.list()` returns what you can choose, with what running each could do.
+
+```python
+targets = client.evaluations.targets.list()  # intents, agents, workflows, and prompts with the intents bound to them
+
+agent_suite = client.evaluations.suites.create(
+    name="Deal desk agent", agent_id=targets.agents[0]["id"], dataset_id=dataset.id,
+)
+workflow_suite = client.evaluations.suites.create(
+    name="Ticket triage", workflow_id=targets.workflows[0]["id"], dataset_id=dataset.id,
+)
+```
+
+The target type is worked out from which id you pass (or pass `target_type=` to be explicit). A suite takes only its own kind's fields, and the SDK raises `ValueError` before sending anything if they are mixed or missing.
+
+An agent or workflow **really runs** during an evaluation (a draft can be tested before it is switched on). If it could do something real, such as call one of your actions, send a notification or start a workflow, the request is refused until you accept exactly that list:
+
+```python
+from liyaengine import LiyaEngineAPIError
+
+try:
+    client.evaluations.suites.create(name="Mailer", agent_id=agent_id, dataset_id=dataset.id)
+except LiyaEngineAPIError as e:
+    if e.code == "SIDE_EFFECTS_NOT_ACKNOWLEDGED":
+        print([r["label"] for r in e.details["side_effects"]])
+        # After a person has reviewed them:
+        client.evaluations.suites.create(name="Mailer", agent_id=agent_id, dataset_id=dataset.id, acknowledge_side_effects=True)
+```
+
+If the agent later gains a capability, runs are refused with `SIDE_EFFECTS_CHANGED` until you accept the new list with `suites.update(id, acknowledge_side_effects=True)`. A target that is edited while a run is going stops that run (results from two versions are never combined). A model cannot be forced on an agent or workflow, and models cannot be compared on one. A prompt is tested through an intent that uses it: pick one from `targets.prompts[...]["bound_intents"]`.
 
 ## Guardrail Policies
 

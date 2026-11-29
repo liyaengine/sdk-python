@@ -356,3 +356,107 @@ def test_score(client):
     result = client.evaluations.score(input={"q": "hi"}, output="hello there")
     assert result["passed"] is True
     assert result["score"] == 4
+
+
+# ── suites that run an agent or a workflow ────────────────────────────────────────────────────────────────
+
+EMAIL_RISK = {"kind": "email", "count": 1, "label": "Can send a notification email"}
+
+
+@respx.mock
+def test_creates_an_agent_suite_with_the_agent_id_and_no_intent():
+    route = respx.post(f"{BASE_URL}/v1/evals/suites").mock(
+        return_value=httpx.Response(201, json={"success": True, "data": {"suite": {
+            **FIXTURE_SUITE, "target_type": "agent", "target_id": "ag_1", "domain_key": None, "intent_key": None, "side_effects_acknowledged": True,
+        }}})
+    )
+    suite = LiyaEngine(api_key="k", base_url=BASE_URL).evaluations.suites.create(
+        name="Mailer checks", agent_id="ag_1", dataset_id="ds_123", acknowledge_side_effects=True,
+    )
+    import json
+    assert json.loads(route.calls.last.request.content) == {
+        "name": "Mailer checks", "dataset_id": "ds_123", "target_type": "agent", "agent_id": "ag_1", "acknowledge_side_effects": True,
+    }
+    assert (suite.target_type, suite.target_id, suite.intent_key, suite.side_effects_acknowledged) == ("agent", "ag_1", None, True)
+
+
+@respx.mock
+def test_creates_a_workflow_suite():
+    route = respx.post(f"{BASE_URL}/v1/evals/suites").mock(
+        return_value=httpx.Response(201, json={"success": True, "data": {"suite": {**FIXTURE_SUITE, "target_type": "workflow", "target_id": "wf_1"}}})
+    )
+    LiyaEngine(api_key="k", base_url=BASE_URL).evaluations.suites.create(name="Triage", workflow_id="wf_1", dataset_id="ds_123")
+    import json
+    assert json.loads(route.calls.last.request.content) == {"name": "Triage", "dataset_id": "ds_123", "target_type": "workflow", "workflow_id": "wf_1"}
+
+
+@respx.mock
+def test_an_intent_suite_is_created_exactly_as_before():
+    route = respx.post(f"{BASE_URL}/v1/evals/suites").mock(return_value=httpx.Response(201, json={"success": True, "data": {"suite": FIXTURE_SUITE}}))
+    suite = LiyaEngine(api_key="k", base_url=BASE_URL).evaluations.suites.create(name="Refunds", domain_key="support", intent_key="refund", dataset_id="ds_123")
+    import json
+    assert json.loads(route.calls.last.request.content) == {"name": "Refunds", "dataset_id": "ds_123", "domain_key": "support", "intent_key": "refund"}
+    # A suite from before targets existed has no target fields and is an intent.
+    assert (suite.target_type, suite.target_id, suite.side_effects_acknowledged, suite.target) == ("intent", None, False, None)
+
+
+@pytest.mark.parametrize("kwargs,message", [
+    ({}, "needs domain_key and intent_key"),
+    ({"domain_key": "support"}, "needs domain_key and intent_key"),
+    ({"target_type": "agent"}, "needs agent_id"),
+    ({"target_type": "workflow"}, "needs workflow_id"),
+    ({"agent_id": "a", "intent_key": "i"}, "takes only agent_id"),
+    ({"workflow_id": "w", "domain_key": "d"}, "takes only workflow_id"),
+    ({"domain_key": "d", "intent_key": "i", "agent_id": "a", "target_type": "intent"}, "takes only domain_key and intent_key"),
+    ({"target_type": "robot", "agent_id": "a"}, "target_type must be"),
+])
+def test_refuses_a_suite_that_does_not_say_what_it_runs_before_sending_anything(kwargs, message):
+    with respx.mock:  # no route: any request would fail the test
+        with pytest.raises(ValueError, match=message):
+            LiyaEngine(api_key="k", base_url=BASE_URL).evaluations.suites.create(name="x", dataset_id="ds_123", **kwargs)
+
+
+@respx.mock
+def test_a_refusal_for_unacknowledged_side_effects_carries_what_could_happen():
+    respx.post(f"{BASE_URL}/v1/evals/suites").mock(return_value=httpx.Response(409, json={"success": False, "error": {
+        "code": "SIDE_EFFECTS_NOT_ACKNOWLEDGED", "message": "Running this agent really runs it: can send a notification email.", "details": {"side_effects": [EMAIL_RISK]},
+    }}))
+    with pytest.raises(LiyaEngineAPIError) as caught:
+        LiyaEngine(api_key="k", base_url=BASE_URL).evaluations.suites.create(name="Mailer", agent_id="ag_1", dataset_id="ds_123")
+    assert caught.value.status == 409
+    assert caught.value.code == "SIDE_EFFECTS_NOT_ACKNOWLEDGED"
+    assert caught.value.details["side_effects"] == [EMAIL_RISK]
+
+
+@respx.mock
+def test_filters_suites_by_target_and_reads_the_target_summary():
+    route = respx.get(f"{BASE_URL}/v1/evals/suites").mock(return_value=httpx.Response(200, json={"success": True, "data": {"suites": [{
+        **FIXTURE_SUITE, "target_type": "agent", "target_id": "ag_1", "domain_key": None, "intent_key": None,
+        "target": {"type": "agent", "id": "ag_1", "key": "mailer", "name": "Mailer", "exists": True, "side_effects": [EMAIL_RISK], "side_effects_status": "needs_review"},
+    }]}}))
+    suites = LiyaEngine(api_key="k", base_url=BASE_URL).evaluations.suites.list(target_type="agent", target_id="ag_1")
+    query = route.calls.last.request.url.params
+    assert query["target_type"] == "agent" and query["target_id"] == "ag_1"
+    assert suites[0].target.side_effects_status == "needs_review"
+    assert suites[0].target.side_effects[0].kind == "email"
+
+
+@respx.mock
+def test_acknowledging_and_withdrawing_on_update():
+    route = respx.patch(f"{BASE_URL}/v1/evals/suites/suite_123").mock(return_value=httpx.Response(200, json={"success": True, "data": {"suite": FIXTURE_SUITE}}))
+    suites = LiyaEngine(api_key="k", base_url=BASE_URL).evaluations.suites
+    suites.update("suite_123", acknowledge_side_effects=True)
+    suites.update("suite_123", acknowledge_side_effects=False)
+    import json
+    assert [json.loads(c.request.content) for c in route.calls] == [{"acknowledge_side_effects": True}, {"acknowledge_side_effects": False}]
+
+
+@respx.mock
+def test_lists_what_a_suite_can_run():
+    respx.get(f"{BASE_URL}/v1/evals/targets").mock(return_value=httpx.Response(200, json={"success": True, "data": {
+        "intents": [], "agents": [{"id": "ag_1", "key": "mailer", "name": "Mailer", "status": "draft", "domain_key": None, "side_effects": [EMAIL_RISK]}], "workflows": [],
+        "prompts": [{"id": "p_1", "key": "voice", "name": "Voice", "status": "published", "bound_intents": [{"domain_key": "support", "intent_key": "answer", "name": "Answer"}]}],
+    }}))
+    options = LiyaEngine(api_key="k", base_url=BASE_URL).evaluations.targets.list()
+    assert options.agents[0]["side_effects"][0]["kind"] == "email"
+    assert options.prompts[0]["bound_intents"][0]["intent_key"] == "answer"

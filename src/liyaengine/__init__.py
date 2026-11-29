@@ -3,7 +3,10 @@ from .errors import LiyaEngineAPIError, LiyaEngineNetworkError
 from .resources.agents import Agent, AgentStep, AgentRunStreamEvent
 from .resources.collections import Collection, CollectionDocumentSummary, KnowledgeChunk, QueryCollectionsResult
 from .resources.workflows import Workflow, WorkflowStepTrace, WorkflowRunStreamEvent
-from .resources.evaluations import EvalDataset, EvalCase, EvalSuite, EvalRun, EvalReview, EvalGateStatus, EvalGateCheckResult
+from .resources.evaluations import (
+    EvalDataset, EvalCase, EvalSuite, EvalRun, EvalReview, EvalGateStatus, EvalGateCheckResult,
+    EvalSideEffect, EvalSuiteTarget, EvalTargetOptions,
+)
 from .resources.domains import Domain, Intent, DomainSource, IntentVersionSummary
 from .resources.documents import Document, DocumentChunk, IngestionJob, FlaggedChunk, FlaggedChunkDetail, ChunkRewriteDraft
 from .resources.files import ParsedFile
@@ -35,6 +38,9 @@ __all__ = [
     "EvalDataset",
     "EvalCase",
     "EvalSuite",
+    "EvalSideEffect",
+    "EvalSuiteTarget",
+    "EvalTargetOptions",
     "EvalRun",
     "EvalReview",
     "EvalGateStatus",
