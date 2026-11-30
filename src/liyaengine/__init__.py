@@ -8,7 +8,10 @@ from .resources.evaluations import (
     EvalSideEffect, EvalSuiteTarget, EvalTargetOptions,
 )
 from .resources.domains import Domain, Intent, DomainSource, IntentVersionSummary
-from .resources.documents import Document, DocumentChunk, IngestionJob, FlaggedChunk, FlaggedChunkDetail, ChunkRewriteDraft
+from .resources.documents import (
+    Document, DocumentChunk, IngestionJob, FlaggedChunk, FlaggedChunkDetail, ChunkRewriteDraft,
+    DocumentIndexing, IndexingPreview, ReindexResult,
+)
 from .resources.files import ParsedFile
 from .resources.run import RunIntentResult, RunStreamEvent, RunTokenEvent, RunDoneEvent, RunErrorEvent, RunSourcesEvent, RunStreamSource
 from .resources.domain_tools import PlatformTool, MaskedCustomTool, DomainToolsConfig, TestDomainToolResult, CustomToolInput
@@ -17,6 +20,7 @@ from .resources.guardrail_policies import (
     GuardrailPolicyVersionSummary, GuardrailPolicyAnalytics, ConsumerType as GuardrailConsumerType,
 )
 from .resources.guardrail_templates import GuardrailTemplate, GuardrailTemplatePreview
+from .resources.retrieval_profiles import RetrievalProfile, RetrievalProfileConfig, RetrievalPreview, RetrievalPreviewResult
 from .resources.prompts import Prompt, PromptVersion, PromptDeployment, PublishPromptResult
 from .resources.traces import Trace, TraceCaseDraft, TraceSummary, TracesPage, TraceStats
 from .resources.gaps import GapArticleDraft, GapCoverage, GapCoverageResult
@@ -88,10 +92,17 @@ __all__ = [
     "CorrectionResult",
     "GuardrailTemplate",
     "GuardrailTemplatePreview",
+    "RetrievalProfile",
+    "RetrievalProfileConfig",
+    "RetrievalPreview",
+    "RetrievalPreviewResult",
+    "DocumentIndexing",
+    "IndexingPreview",
+    "ReindexResult",
     "ReportedPassage",
     "GapArticleDraft",
     "GapCoverage",
     "GapCoverageResult",
 ]
 
-__version__ = "0.23.0"
+__version__ = "0.24.0"

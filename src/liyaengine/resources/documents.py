@@ -11,6 +11,75 @@ _UNSET: Any = object()
 
 
 @dataclass(frozen=True)
+class DocumentIndexing:
+    """How a document was split, and where the settings came from."""
+
+    source: str
+    """`upload` = sent with the upload or a re-index; `collection` = the collection's defaults; `built_in` = the built-in splitter."""
+    description: str
+    strategy: Optional[str] = None
+    chunk_size: Optional[int] = None
+    chunk_overlap: Optional[int] = None
+
+    @classmethod
+    def _from_dict(cls, data: Dict[str, Any]) -> "DocumentIndexing":
+        return cls(
+            source=data.get("source", "built_in"),
+            description=data.get("description", ""),
+            strategy=data.get("strategy"),
+            chunk_size=data.get("chunk_size"),
+            chunk_overlap=data.get("chunk_overlap"),
+        )
+
+
+@dataclass(frozen=True)
+class IndexingPreview:
+    """Where the splits would fall with the settings you chose."""
+
+    description: str
+    stats: Dict[str, int]
+    """`count`, `avg_words`, `min_words`, `max_words`."""
+    samples: List[Dict[str, Any]]
+    """The first few passages, cut short: `index`, `words`, `text`."""
+    uses_embeddings: bool
+    """True for the `semantic` strategy, which embeds every sentence to find topic changes."""
+    current: Optional[Dict[str, Any]] = None
+    """Present when previewing an indexed document: how it is split now (`stats`, `description`)."""
+    approximate: Optional[bool] = None
+    """True when the text was rebuilt from the stored passages (older documents), so overlapping passages may repeat a few words."""
+
+    @classmethod
+    def _from_dict(cls, data: Dict[str, Any]) -> "IndexingPreview":
+        return cls(
+            description=data["description"],
+            stats=data["stats"],
+            samples=data.get("samples", []),
+            uses_embeddings=data.get("uses_embeddings", False),
+            current=data.get("current"),
+            approximate=data.get("approximate"),
+        )
+
+
+@dataclass(frozen=True)
+class ReindexResult:
+    id: str
+    chunks: int
+    previous_chunks: int
+    approximate: bool
+    indexing: DocumentIndexing
+
+    @classmethod
+    def _from_dict(cls, data: Dict[str, Any]) -> "ReindexResult":
+        return cls(
+            id=data["id"],
+            chunks=data["chunks"],
+            previous_chunks=data["previous_chunks"],
+            approximate=data.get("approximate", False),
+            indexing=DocumentIndexing._from_dict(data["indexing"]),
+        )
+
+
+@dataclass(frozen=True)
 class DocumentChunk:
     id: str
     index: int
@@ -48,6 +117,8 @@ class Document:
     collections: List[Dict[str, Any]]
     # Present only on get() — the single-document fetch.
     chunk_list: Optional[List[DocumentChunk]] = None
+    # How it was split. None for documents indexed before this was recorded (they used the built-in splitter).
+    indexing: Optional[DocumentIndexing] = None
 
     @classmethod
     def _from_dict(cls, data: Dict[str, Any]) -> "Document":
@@ -63,6 +134,7 @@ class Document:
             uploaded_at=data["uploadedAt"],
             collections=data.get("collections", []),
             chunk_list=[DocumentChunk._from_dict(c) for c in chunk_list] if chunk_list is not None else None,
+            indexing=DocumentIndexing._from_dict(data["indexing"]) if data.get("indexing") else None,
         )
 
 
@@ -195,8 +267,12 @@ class IngestionJobsResource:
         depth: Optional[int] = None,
         category: Optional[str] = None,
         collection_ids: Optional[List[str]] = None,
+        indexing: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
+        """`indexing` chooses how each page is split (see `documents.preview_indexing`); omit for the built-in splitter."""
         body: Dict[str, Any] = {"url": url}
+        if indexing is not None:
+            body["indexing"] = indexing
         if depth is not None:
             body["depth"] = depth
         if category is not None:
@@ -212,8 +288,12 @@ class IngestionJobsResource:
         file_name: str,
         category: Optional[str] = None,
         collection_ids: Optional[List[str]] = None,
+        indexing: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
+        """`indexing` chooses how the document is split; omit to use the collection's defaults (one collection only), else the built-in splitter."""
         body: Dict[str, Any] = {"fileBase64": file_base64, "fileName": file_name}
+        if indexing is not None:
+            body["indexing"] = indexing
         if category is not None:
             body["category"] = category
         if collection_ids is not None:
@@ -265,6 +345,7 @@ class DocumentsResource:
         category: Optional[str] = None,
         collection_ids: Optional[List[str]] = None,
         access_groups: Any = _UNSET,
+        indexing: Optional[Dict[str, Any]] = None,
     ) -> Document:
         """Synchronous — the request blocks until extraction/chunking/embedding
         completes. For large files, prefer jobs.create_file_job() instead. If
@@ -278,8 +359,14 @@ class DocumentsResource:
         `access_groups` restricts the document to those groups (visible only to end
         users holding at least one). Leave it out, or pass None, for unrestricted.
         An empty list is rejected.
+
+        `indexing={"strategy": "fixed", "chunk_size": 300}` chooses how this document is split
+        (`strategy` is `fixed`, `sliding_window` or `semantic`; `chunk_size` is in words, 100 to 2000;
+        `chunk_overlap` only with `sliding_window`). It wins over the collection's defaults.
         """
         body: Dict[str, Any] = {"fileBase64": file_base64, "fileName": file_name}
+        if indexing is not None:
+            body["indexing"] = indexing
         if category is not None:
             body["category"] = category
         if collection_ids is not None:
@@ -288,6 +375,46 @@ class DocumentsResource:
             body["accessGroups"] = access_groups
         data = self._http.post("/v1/documents", body)
         return Document._from_dict(data)
+
+    def preview_indexing(
+        self,
+        *,
+        indexing: Optional[Dict[str, Any]] = None,
+        file_base64: Optional[str] = None,
+        file_name: Optional[str] = None,
+        document_id: Optional[str] = None,
+    ) -> IndexingPreview:
+        """Where the splits would fall with the settings you choose: how many passages, their sizes, and
+        the first few. Pass `file_base64` and `file_name` to preview an upload, or `document_id` to compare
+        with how an indexed document is split now. Stores nothing. The `semantic` strategy uses embedding
+        calls; `fixed` and `sliding_window` do not.
+        """
+        body: Dict[str, Any] = {"indexing": indexing or {}}
+        if file_base64 is not None:
+            body["file_base64"] = file_base64
+        if file_name is not None:
+            body["file_name"] = file_name
+        if document_id is not None:
+            body["document_id"] = document_id
+        data = self._http.post("/v1/documents/indexing/preview", body)
+        return IndexingPreview._from_dict(cast(Dict[str, Any], data))
+
+    def reindex(
+        self, id: str, *, indexing: Dict[str, Any], confirm_replace_edits: Optional[bool] = None
+    ) -> ReindexResult:
+        """Split an indexed document again with new settings. Every new passage is embedded before anything
+        changes, then the old passages are swapped for the new ones in one step, so a failure leaves the
+        document as it was. Collections, category and access groups stay.
+
+        Raises 409 `EDITS_WOULD_BE_REPLACED` when passages have been corrected and `confirm_replace_edits`
+        is not set, 409 `NOT_REINDEXABLE` for documents added from a website or a sync, and 502
+        `EMBEDDING_FAILED` (nothing changed).
+        """
+        body: Dict[str, Any] = {"indexing": indexing}
+        if confirm_replace_edits is not None:
+            body["confirm_replace_edits"] = confirm_replace_edits
+        data = self._http.post_long_running(f"/v1/documents/{quote(id)}/reindex", body, 120.0)
+        return ReindexResult._from_dict(cast(Dict[str, Any], data))
 
     def push(
         self,

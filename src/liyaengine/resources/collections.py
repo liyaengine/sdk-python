@@ -6,6 +6,9 @@ from urllib.parse import quote
 
 from .._http import HttpClient
 
+# Distinguishes "not given" from an explicit None (None clears a collection's retrieval profile).
+_UNSET: Any = object()
+
 
 @dataclass(frozen=True)
 class Collection:
@@ -23,6 +26,8 @@ class Collection:
     default_chunking_strategy: Optional[str]
     default_chunk_size: Optional[int]
     default_chunk_overlap: Optional[int]
+    retrieval_profile_id: Optional[str] = None
+    """The retrieval profile this collection searches with. None uses the workspace default, then the built-in settings."""
 
     @classmethod
     def _from_dict(cls, data: Dict[str, Any]) -> "Collection":
@@ -41,6 +46,7 @@ class Collection:
             default_chunking_strategy=data.get("default_chunking_strategy"),
             default_chunk_size=data.get("default_chunk_size"),
             default_chunk_overlap=data.get("default_chunk_overlap"),
+            retrieval_profile_id=data.get("retrieval_profile_id"),
         )
 
 
@@ -181,12 +187,16 @@ class CollectionsResource:
         tags: Optional[List[str]] = None,
         visibility: Optional[str] = None,
         retrieval_config: Optional[Dict[str, Any]] = None,
+        retrieval_profile_id: Any = _UNSET,
         default_embedding_model: Optional[str] = None,
         default_chunking_strategy: Optional[str] = None,
         default_chunk_size: Optional[int] = None,
         default_chunk_overlap: Optional[int] = None,
     ) -> Collection:
+        """`retrieval_profile_id` sets the retrieval profile this collection searches with; pass None to clear it."""
         body: Dict[str, Any] = {}
+        if retrieval_profile_id is not _UNSET:
+            body["retrieval_profile_id"] = retrieval_profile_id
         if label is not None:
             body["label"] = label
         if color is not None:
@@ -229,12 +239,17 @@ class CollectionsResource:
         query: str,
         collection_ids: Optional[List[str]] = None,
         top_k: Optional[int] = None,
+        profile_id: Optional[str] = None,
         access: Optional[Dict[str, Any]] = None,
     ) -> "QueryCollectionsResult":
         """Direct retrieval — no Domain, Intent, or Agent involved at all.
         Pass collection_ids to search specific collections, or omit it to
         search every general collection the tenant owns. Subject to the
         account's monthly KBaaS query quota, same as a domain's own query().
+
+        `profile_id` searches with a saved retrieval profile; omit it to use the collection's own profile, then the
+        workspace default, then the built-in settings. A `top_k` sent here wins over the profile's. The result's
+        `retrieval` says which settings ran.
 
         `access={"groups": [...]}` restricts results to what that end user may see
         (unrestricted documents plus those sharing a group). Omit it for no
@@ -245,6 +260,8 @@ class CollectionsResource:
             body["collection_ids"] = collection_ids
         if top_k is not None:
             body["top_k"] = top_k
+        if profile_id is not None:
+            body["profile_id"] = profile_id
         if access is not None:
             body["access"] = access
         data = self._http.post("/v1/collections/query", body)
@@ -255,10 +272,13 @@ class CollectionsResource:
 class QueryCollectionsResult:
     results: List[KnowledgeChunk]
     total: int
+    retrieval: Optional[Dict[str, Any]] = None
+    """Which settings the search ran with: `{"profile": {"id", "name"} | None, "source": "request" | "collection" | "workspace_default" | "built_in"}`."""
 
     @classmethod
     def _from_dict(cls, data: Dict[str, Any]) -> "QueryCollectionsResult":
         return cls(
             results=[KnowledgeChunk._from_dict(r) for r in data.get("results", [])],
             total=data["total"],
+            retrieval=data.get("retrieval"),
         )
