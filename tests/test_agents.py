@@ -263,3 +263,33 @@ def test_replay_a_proposal_waits_longer_and_is_never_retried(client):
     with pytest.raises(LiyaEngineAPIError):
         client.agents.replay_limit_proposal("limit:a1:steps:20")
     assert boom.call_count == 1
+
+
+@respx.mock
+def test_run_sends_session_key_and_returns_the_echoed_key(client):
+    route = respx.post(f"{BASE_URL}/v1/agents/support-triage/run").mock(
+        return_value=httpx.Response(200, json={"success": True, "data": {"run_id": "run_2", "session_id": "sk_1", "session_key": "conv_55", "output": "ok"}})
+    )
+    result = client.agents.run("support-triage", session_key="conv_55", input={"user_id": "u1", "message": "hello"})
+    assert json.loads(route.calls[0].request.content) == {"input": {"user_id": "u1", "message": "hello"}, "session_key": "conv_55"}
+    assert result["session_key"] == "conv_55"
+
+
+@respx.mock
+def test_run_stream_sends_session_key(client):
+    sse_body = f"data: {json.dumps({'type': 'done', 'run_id': 'r', 'session_id': 's', 'output': 'x'})}\n\n"
+    route = respx.post(f"{BASE_URL}/v1/agents/support-triage/run/stream").mock(
+        return_value=httpx.Response(200, content=sse_body, headers={"content-type": "text/event-stream"})
+    )
+    list(client.agents.run_stream("support-triage", session_key="conv_55", input={"user_id": "u1", "message": "hi"}))
+    assert json.loads(route.calls[0].request.content)["session_key"] == "conv_55"
+
+
+@respx.mock
+def test_list_runs_filters_by_session_key_and_user_id(client):
+    route = respx.get(f"{BASE_URL}/v1/agents/support-triage/runs").mock(
+        return_value=httpx.Response(200, json={"success": True, "data": {"runs": [], "pagination": {"page": 1}}})
+    )
+    client.agents.list_runs("support-triage", session_key="conv_55", user_id="u1")
+    params = dict(route.calls[0].request.url.params)
+    assert params["session_key"] == "conv_55" and params["user_id"] == "u1"

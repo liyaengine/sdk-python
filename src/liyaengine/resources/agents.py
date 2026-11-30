@@ -282,19 +282,26 @@ class AgentsResource:
 
     def run(
         self, agent_key: str, *, input: Dict[str, Any], session_id: Optional[str] = None,
-        access: Optional[Dict[str, Any]] = None,
+        session_key: Optional[str] = None, access: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """`access={"groups": [...]}` is the end user's retrieval access context (see intents.run)."""
+        """`access={"groups": [...]}` is the end user's retrieval access context (see intents.run).
+
+        `session_key` is your own conversation id, instead of ours: the first call with a key starts the
+        conversation and later calls continue it, so you need not store `session_id`. It needs
+        `input["user_id"]`, a key belongs to one user, and it cannot be sent with `session_id`.
+        """
         body: Dict[str, Any] = {"input": input}
         if session_id is not None:
             body["session_id"] = session_id
+        if session_key is not None:
+            body["session_key"] = session_key
         if access is not None:
             body["access"] = access
         return cast(Dict[str, Any], self._http.post(f"/v1/agents/{quote(agent_key)}/run", body))
 
     def run_stream(
         self, agent_key: str, *, input: Dict[str, Any], session_id: Optional[str] = None,
-        access: Optional[Dict[str, Any]] = None,
+        session_key: Optional[str] = None, access: Optional[Dict[str, Any]] = None,
     ) -> Iterator[AgentRunStreamEvent]:
         """Same input as run() — real-time step progress instead of one awaited result.
 
@@ -307,6 +314,8 @@ class AgentsResource:
         body: Dict[str, Any] = {"input": input}
         if session_id is not None:
             body["session_id"] = session_id
+        if session_key is not None:
+            body["session_key"] = session_key
         if access is not None:
             body["access"] = access
         for frame in self._http.stream(f"/v1/agents/{quote(agent_key)}/run/stream", body):
@@ -315,8 +324,10 @@ class AgentsResource:
     def list_runs(
         self, agent_key: str, *, page: Optional[int] = None, page_size: Optional[int] = None,
         status: Optional[str] = None, session_id: Optional[str] = None,
+        session_key: Optional[str] = None, user_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        qs = _query(page=page, pageSize=page_size, status=status, session_id=session_id)
+        """Filter to one conversation with `session_id`, or with `session_key` and the `user_id` it belongs to."""
+        qs = _query(page=page, pageSize=page_size, status=status, session_id=session_id, session_key=session_key, user_id=user_id)
         return cast(Dict[str, Any], self._http.get(f"/v1/agents/{quote(agent_key)}/runs{qs}"))
 
     def get_run(self, agent_key: str, run_id: str) -> Dict[str, Any]:

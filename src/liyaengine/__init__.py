@@ -16,6 +16,7 @@ from .resources.guardrail_policies import (
     GuardrailPolicy, GuardrailPolicyConnections, GuardrailIssue, TestGuardrailPolicyResult,
     GuardrailPolicyVersionSummary, GuardrailPolicyAnalytics, ConsumerType as GuardrailConsumerType,
 )
+from .resources.guardrail_templates import GuardrailTemplate, GuardrailTemplatePreview
 from .resources.prompts import Prompt, PromptVersion, PromptDeployment, PublishPromptResult
 from .resources.traces import Trace, TraceCaseDraft, TraceSummary, TracesPage, TraceStats
 from .resources.gaps import GapArticleDraft, GapCoverage, GapCoverageResult
@@ -85,10 +86,12 @@ __all__ = [
     "TraceStats",
     "TraceCaseDraft",
     "CorrectionResult",
+    "GuardrailTemplate",
+    "GuardrailTemplatePreview",
     "ReportedPassage",
     "GapArticleDraft",
     "GapCoverage",
     "GapCoverageResult",
 ]
 
-__version__ = "0.22.0"
+__version__ = "0.23.0"

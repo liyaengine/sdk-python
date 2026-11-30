@@ -13,6 +13,7 @@ from .resources.domains import DomainsResource, IntentsResource
 from .resources.documents import DocumentsResource
 from .resources.files import FilesResource
 from .resources.guardrail_policies import GuardrailPoliciesResource
+from .resources.guardrail_templates import GuardrailTemplatesResource
 from .resources.prompts import PromptsResource
 from .resources.traces import TracesResource
 from .resources.gaps import GapsResource
@@ -60,6 +61,7 @@ class LiyaEngine:
         self.documents = DocumentsResource(self._http)
         self.files = FilesResource(self._http)
         self.guardrail_policies = GuardrailPoliciesResource(self._http)
+        self.guardrail_templates = GuardrailTemplatesResource(self._http)
         self.prompts = PromptsResource(self._http)
         self.traces = TracesResource(self._http)
         self.gaps = GapsResource(self._http)
