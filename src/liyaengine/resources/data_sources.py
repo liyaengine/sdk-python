@@ -53,7 +53,7 @@ class DataSource:
     id: str
     name: str
     provider: str
-    """`postgres`, `mysql`, `s3`, `rest_api` or `web_crawl`."""
+    """`postgres`, `mysql`, `s3`, `rest_api`, `web_crawl` or `app`."""
     status: str
     error_message: Optional[str]
     location: Optional[str]
@@ -148,7 +148,7 @@ class DataSourcesResource:
 
         `config` is the provider's settings: `postgres`/`mysql` take `host`, `database`, `user`, `ssl`, `table` or a read-only `query`, and
         `id_field`, `title_field`, `content_fields`; `s3` takes `bucket`, `prefix`, `region`, `endpoint`; `rest_api` takes `url`, `auth`,
-        `pagination`, `items_path` and the same mapping; `web_crawl` takes `url`, `depth`, `max_pages`. `secret` is encrypted at rest and never
+        `pagination`, `items_path` and the same mapping; `web_crawl` takes `url`, `depth`, `max_pages`; `app` takes `toolkit` (`notion`, `googledrive` or `confluence`), `scope` (Notion title words, a Drive folder id or a Confluence space id) and `max_items`, and reads through the app connected on the Integrations page. `secret` is encrypted at rest and never
         returned: `{"password": ...}`, `{"access_key_id": ..., "secret_access_key": ...}` or `{"value": ...}`.
         """
         body: Dict[str, Any] = {"provider": provider, "name": name, "config": config}

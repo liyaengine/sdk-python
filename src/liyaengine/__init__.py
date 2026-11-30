@@ -9,7 +9,7 @@ from .resources.evaluations import (
 )
 from .resources.domains import Domain, Intent, DomainSource, IntentVersionSummary
 from .resources.documents import (
-    Document, DocumentChunk, IngestionJob, FlaggedChunk, FlaggedChunkDetail, ChunkRewriteDraft,
+    Document, DocumentsPage, DocumentChunk, IngestionJob, FlaggedChunk, FlaggedChunkDetail, ChunkRewriteDraft,
     DocumentIndexing, IndexingPreview, ReindexResult,
 )
 from .resources.files import ParsedFile
@@ -56,6 +56,7 @@ __all__ = [
     "DomainSource",
     "IntentVersionSummary",
     "Document",
+    "DocumentsPage",
     "DocumentChunk",
     "ParsedFile",
     "IngestionJob",

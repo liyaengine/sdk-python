@@ -119,6 +119,8 @@ class Document:
     chunk_list: Optional[List[DocumentChunk]] = None
     # How it was split. None for documents indexed before this was recorded (they used the built-in splitter).
     indexing: Optional[DocumentIndexing] = None
+    # The data source that brought this document in: {"id", "name"}, or None for one added by hand. Present in paged results.
+    data_source: Optional[Dict[str, Any]] = None
 
     @classmethod
     def _from_dict(cls, data: Dict[str, Any]) -> "Document":
@@ -135,7 +137,22 @@ class Document:
             collections=data.get("collections", []),
             chunk_list=[DocumentChunk._from_dict(c) for c in chunk_list] if chunk_list is not None else None,
             indexing=DocumentIndexing._from_dict(data["indexing"]) if data.get("indexing") else None,
+            data_source=data.get("dataSource"),
         )
+
+
+@dataclass(frozen=True)
+class DocumentsPage:
+    """One page of documents from `documents.list_page()`."""
+
+    documents: List[Document]
+    total: int
+    page: int
+    page_size: int
+    # Across the whole workspace, whatever the filters: {"documents", "chunks", "size_kb"}.
+    totals: Dict[str, int]
+    # One row per data source, when include_sources was set: {"id", "name", "provider", "documents", "chunks", "size_kb", "last_synced_at"}.
+    sources: Optional[List[Dict[str, Any]]] = None
 
 
 @dataclass(frozen=True)
@@ -327,6 +344,33 @@ class DocumentsResource:
     def list(self) -> List[Document]:
         data = self._http.get("/v1/documents")
         return [Document._from_dict(d) for d in data["documents"]]
+
+    def list_page(
+        self,
+        *,
+        page: int,
+        page_size: Optional[int] = None,
+        q: Optional[str] = None,
+        collection: Optional[str] = None,
+        category: Optional[str] = None,
+        source: Optional[str] = None,
+        sort: Optional[str] = None,
+        dir: Optional[str] = None,
+        include_sources: bool = False,
+    ) -> DocumentsPage:
+        """One page of documents, filtered and sorted by the database. Prefer this over `list()` once a workspace has many documents:
+        a data source can add one per record. By default only documents added by hand are listed. `source` is `default`, `uploaded`, `all`,
+        or a data source id; `collection` is a collection id or `none`; `sort` is name, category, chunks, size or uploaded; `dir` is asc or desc.
+        With `source="default"`, `include_sources=True` also returns one summary row per data source in `.sources`."""
+        qs = _query(
+            page=page, page_size=page_size, q=q, collection=collection, category=category, source=source, sort=sort, dir=dir,
+            include_sources="true" if include_sources else None,
+        )
+        data = cast(Dict[str, Any], self._http.get(f"/v1/documents{qs}"))
+        return DocumentsPage(
+            documents=[Document._from_dict(d) for d in data["documents"]],
+            total=data["total"], page=data["page"], page_size=data["page_size"], totals=data["totals"], sources=data.get("sources"),
+        )
 
     def get(self, id: str) -> Document:
         """Includes the document's full chunk_list."""

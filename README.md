@@ -262,7 +262,7 @@ preview = client.retrieval_profiles.preview(query="refund window", config={"top_
 
 ## Data sources
 
-A data source keeps documents in step with a database (`postgres`, `mysql`), a bucket (`s3`, including S3-compatible storage), a JSON API (`rest_api`) or a website (`web_crawl`). Each row, file, record or page becomes a document. Creating, testing and syncing need a full-access key.
+A data source keeps documents in step with a database (`postgres`, `mysql`), a bucket (`s3`, including S3-compatible storage), a JSON API (`rest_api`), a website (`web_crawl`) or a connected app (`app`: Notion, Google Drive or Confluence, read through the sign-in made on the Integrations page). Each row, file, record or page becomes a document. Creating, testing and syncing need a full-access key.
 
 ```python
 # Check it first: connects, reads a few records, shows the documents they would become. Nothing is saved.
@@ -283,6 +283,13 @@ client.data_sources.delete(source.id)           # keeps its documents; delete_do
 ```
 
 Credentials are encrypted and never returned (`has_secret` says whether any are saved). Changed records are re-indexed and unchanged ones skipped, and documents the source drops are removed only when a refresh read the **whole** source. Data sources can only reach public addresses.
+
+Data source documents are kept out of the default Documents list, so a source with thousands of records does not bury the files added by hand. Page through them with `documents.list_page`:
+
+```python
+page = client.documents.list_page(page=1, page_size=25, source="all", q="refund", include_sources=True)
+# page.documents (each has data_source when a source brought it in), page.total, page.totals, page.sources
+```
 
 ## Access control on retrieval
 

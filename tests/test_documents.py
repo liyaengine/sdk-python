@@ -55,6 +55,24 @@ def test_list_returns_documents(client):
 
 
 @respx.mock
+def test_list_page_sends_filters_and_names_the_data_source(client):
+    route = respx.get(f"{BASE_URL}/v1/documents").mock(
+        return_value=httpx.Response(200, json={"success": True, "data": {
+            "documents": [{**FIXTURE_DOCUMENT, "dataSource": {"id": "ds_1", "name": "Support DB"}}],
+            "total": 41, "page": 2, "page_size": 10, "totals": {"documents": 50, "chunks": 200, "size_kb": 900},
+            "sources": [{"id": "ds_1", "name": "Support DB", "provider": "postgres", "documents": 41, "chunks": 160, "size_kb": 700, "last_synced_at": None}],
+        }})
+    )
+    page = client.documents.list_page(page=2, page_size=10, q="refund", source="ds_1", sort="name", dir="asc", include_sources=True)
+    assert dict(route.calls.last.request.url.params) == {
+        "page": "2", "page_size": "10", "q": "refund", "source": "ds_1", "sort": "name", "dir": "asc", "include_sources": "true",
+    }
+    assert page.total == 41 and page.totals["documents"] == 50
+    assert page.documents[0].data_source == {"id": "ds_1", "name": "Support DB"}
+    assert page.sources and page.sources[0]["documents"] == 41
+
+
+@respx.mock
 def test_get_includes_chunk_list(client):
     respx.get(f"{BASE_URL}/v1/documents/doc_123").mock(
         return_value=httpx.Response(200, json={"success": True, "data": FIXTURE_DOCUMENT_DETAIL})
