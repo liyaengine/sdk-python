@@ -15,6 +15,7 @@ from .resources.files import FilesResource
 from .resources.guardrail_policies import GuardrailPoliciesResource
 from .resources.guardrail_templates import GuardrailTemplatesResource
 from .resources.retrieval_profiles import RetrievalProfilesResource
+from .resources.data_sources import DataSourcesResource
 from .resources.prompts import PromptsResource
 from .resources.traces import TracesResource
 from .resources.gaps import GapsResource
@@ -64,6 +65,7 @@ class LiyaEngine:
         self.guardrail_policies = GuardrailPoliciesResource(self._http)
         self.guardrail_templates = GuardrailTemplatesResource(self._http)
         self.retrieval_profiles = RetrievalProfilesResource(self._http)
+        self.data_sources = DataSourcesResource(self._http)
         self.prompts = PromptsResource(self._http)
         self.traces = TracesResource(self._http)
         self.gaps = GapsResource(self._http)

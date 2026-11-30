@@ -21,6 +21,7 @@ from .resources.guardrail_policies import (
 )
 from .resources.guardrail_templates import GuardrailTemplate, GuardrailTemplatePreview
 from .resources.retrieval_profiles import RetrievalProfile, RetrievalProfileConfig, RetrievalPreview, RetrievalPreviewResult
+from .resources.data_sources import DataSource, DataSourceRun, DataSourceTestResult
 from .resources.prompts import Prompt, PromptVersion, PromptDeployment, PublishPromptResult
 from .resources.traces import Trace, TraceCaseDraft, TraceSummary, TracesPage, TraceStats
 from .resources.gaps import GapArticleDraft, GapCoverage, GapCoverageResult
@@ -96,6 +97,9 @@ __all__ = [
     "RetrievalProfileConfig",
     "RetrievalPreview",
     "RetrievalPreviewResult",
+    "DataSource",
+    "DataSourceRun",
+    "DataSourceTestResult",
     "DocumentIndexing",
     "IndexingPreview",
     "ReindexResult",
@@ -105,4 +109,4 @@ __all__ = [
     "GapCoverageResult",
 ]
 
-__version__ = "0.24.0"
+__version__ = "0.25.0"
