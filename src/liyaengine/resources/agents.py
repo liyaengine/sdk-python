@@ -5,6 +5,7 @@ from typing import Any, Dict, Iterator, List, Literal, Optional, TypedDict, Unio
 from urllib.parse import quote, urlencode
 
 from .._http import HttpClient
+from .run_documents import DocumentProvenance, DownloadedDocument, KeptDocument
 
 
 class AgentStep(TypedDict, total=False):
@@ -42,6 +43,8 @@ class AgentRunDoneEvent(TypedDict):
     steps: int
     total_cost: float
     total_latency_ms: Optional[int]
+    #: What the run made of each attached file. Present only when files were attached. See DocumentProvenance.
+    attachments: List[DocumentProvenance]
 
 
 class AgentRunErrorEvent(TypedDict):
@@ -289,6 +292,10 @@ class AgentsResource:
         `session_key` is your own conversation id, instead of ours: the first call with a key starts the
         conversation and later calls continue it, so you need not store `session_id`. It needs
         `input["user_id"]`, a key belongs to one user, and it cannot be sent with `session_id`.
+
+        `input["attachments"]` takes documents for the agent to read (see `attachment_from_path`): scans, photos, PDFs and the like. The
+        agent must accept documents (`behavior_config.documents.accept`), or the call is refused with `DOCUMENTS_NOT_ACCEPTED`. What the run
+        made of each file comes back as `result["attachments"]` (see DocumentProvenance).
         """
         body: Dict[str, Any] = {"input": input}
         if session_id is not None:
@@ -320,6 +327,22 @@ class AgentsResource:
             body["access"] = access
         for frame in self._http.stream(f"/v1/agents/{quote(agent_key)}/run/stream", body):
             yield cast(AgentRunStreamEvent, frame)
+
+    def list_run_documents(self, agent_key: str, run_id: str) -> List[KeptDocument]:
+        """The originals kept for a run, when the agent keeps them (`behavior_config["documents"]["keep_days"]`). Metadata only; expired documents are not listed."""
+        data = self._http.get(f"/v1/agents/{quote(agent_key)}/runs/{quote(run_id)}/documents")
+        return [KeptDocument._from_dict(d) for d in data["documents"]]
+
+    def download_run_document(self, agent_key: str, run_id: str, document_id: str) -> DownloadedDocument:
+        """One kept original, decrypted. Raises LiyaEngineAPIError 404 `DOCUMENT_NOT_FOUND` when it was deleted or has expired."""
+        content, content_type, file_name = self._http.get_binary(
+            f"/v1/agents/{quote(agent_key)}/runs/{quote(run_id)}/documents/{quote(document_id)}"
+        )
+        return DownloadedDocument(file_name=file_name or "document", content_type=content_type, data=content)
+
+    def delete_run_document(self, agent_key: str, run_id: str, document_id: str) -> None:
+        """Deletes a kept original. Needs a full-access key."""
+        self._http.delete(f"/v1/agents/{quote(agent_key)}/runs/{quote(run_id)}/documents/{quote(document_id)}")
 
     def list_runs(
         self, agent_key: str, *, page: Optional[int] = None, page_size: Optional[int] = None,

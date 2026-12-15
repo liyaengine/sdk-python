@@ -6,6 +6,7 @@ are the caller's own mistake and won't succeed on retry).
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import Any, Dict, Iterator, Optional
 
@@ -109,6 +110,31 @@ class HttpClient:
 
     def get(self, path: str) -> Any:
         return self.request("GET", path)
+
+    def get_binary(self, path: str) -> "tuple[bytes, str, Optional[str]]":
+        """GET for an endpoint that returns a file, not JSON (a kept document): (bytes, content type, file name or None).
+
+        Same auth and error handling as every other call: a failure arrives as the usual JSON error envelope and raises
+        LiyaEngineAPIError. Not retried on 4xx."""
+        try:
+            response = self._client.request("GET", path)
+        except httpx.TimeoutException as exc:
+            raise LiyaEngineNetworkError(f"Request timed out: {exc}", exc) from exc
+        except httpx.RequestError as exc:
+            raise LiyaEngineNetworkError(f"Network request failed: {exc}", exc) from exc
+        if response.status_code >= 400:
+            try:
+                payload: Dict[str, Any] = response.json()
+            except ValueError:
+                payload = {}
+            error = payload.get("error", {}) if isinstance(payload, dict) else {}
+            raise LiyaEngineAPIError(
+                response.status_code, error.get("code", "DOWNLOAD_FAILED"),
+                error.get("message", f"Download failed with status {response.status_code}"), error.get("details"),
+            )
+        disposition = response.headers.get("content-disposition", "")
+        match = re.search(r'filename="?([^";]+)"?', disposition, re.IGNORECASE)
+        return response.content, response.headers.get("content-type", "application/octet-stream"), (match.group(1) if match else None)
 
     def get_envelope(self, path: str) -> Dict[str, Any]:
         """GET returning the parsed body as-is, for the rare read whose envelope

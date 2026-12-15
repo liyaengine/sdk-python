@@ -13,6 +13,10 @@ from .resources.documents import (
     DocumentIndexing, IndexingPreview, ReindexResult,
 )
 from .resources.files import ParsedFile
+from .resources.run_documents import (
+    AgentDocumentsConfig, DocumentDisagreement, DocumentProvenance, DownloadedDocument, KeptDocument, RunAttachment,
+    attachment_from_bytes, attachment_from_path,
+)
 from .resources.run import RunIntentResult, RunStreamEvent, RunTokenEvent, RunDoneEvent, RunErrorEvent, RunSourcesEvent, RunStreamSource
 from .resources.domain_tools import PlatformTool, MaskedCustomTool, DomainToolsConfig, TestDomainToolResult, CustomToolInput
 from .resources.guardrail_policies import (
@@ -29,6 +33,8 @@ from .resources.corrections import CorrectionResult, ReportedPassage
 
 __all__ = [
     "LiyaEngine",
+    "AgentDocumentsConfig", "DocumentDisagreement", "DocumentProvenance", "DownloadedDocument", "KeptDocument", "RunAttachment",
+    "attachment_from_bytes", "attachment_from_path",
     "LiyaEngineAPIError",
     "LiyaEngineNetworkError",
     "Collection",
