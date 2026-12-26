@@ -24,6 +24,9 @@ from .resources.guardrail_policies import (
     GuardrailPolicyVersionSummary, GuardrailPolicyAnalytics, ConsumerType as GuardrailConsumerType,
 )
 from .resources.guardrail_templates import GuardrailTemplate, GuardrailTemplatePreview
+from .resources.guardrails import (
+    GuardrailVerdict, GuardrailCheckResult, GuardrailCheckBatchResult, GuardrailCheckUsage, GuardrailAction,
+)
 from .resources.retrieval_profiles import RetrievalProfile, RetrievalProfileConfig, RetrievalPreview, RetrievalPreviewResult
 from .resources.data_sources import DataSource, DataSourceRun, DataSourceTestResult
 from .resources.prompts import Prompt, PromptVersion, PromptDeployment, PublishPromptResult
@@ -98,6 +101,11 @@ __all__ = [
     "TraceStats",
     "TraceCaseDraft",
     "CorrectionResult",
+    "GuardrailVerdict",
+    "GuardrailCheckResult",
+    "GuardrailCheckBatchResult",
+    "GuardrailCheckUsage",
+    "GuardrailAction",
     "GuardrailTemplate",
     "GuardrailTemplatePreview",
     "RetrievalProfile",
@@ -116,4 +124,4 @@ __all__ = [
     "GapCoverageResult",
 ]
 
-__version__ = "0.25.0"
+__version__ = "0.26.0"

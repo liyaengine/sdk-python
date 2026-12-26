@@ -449,13 +449,14 @@ class EvalSuitesResource:
     def create(
         self, *, name: str, dataset_id: str,
         domain_key: Optional[str] = None, intent_key: Optional[str] = None,
-        agent_id: Optional[str] = None, workflow_id: Optional[str] = None,
+        agent_id: Optional[str] = None, workflow_id: Optional[str] = None, policy_id: Optional[str] = None,
         target_type: Optional[str] = None, acknowledge_side_effects: Optional[bool] = None,
         custom_scorer_expression: Optional[str] = None, custom_scorer_label: Optional[str] = None,
         custom_scorer_webhook_url: Optional[str] = None, custom_scorer_webhook_secret: Optional[str] = None,
         gate_policy: Optional[Dict[str, Any]] = None,
     ) -> EvalSuite:
-        """Create a suite that runs an intent (``domain_key`` + ``intent_key``), an agent (``agent_id``) or a workflow (``workflow_id``).
+        """Create a suite that runs an intent (``domain_key`` + ``intent_key``), an agent (``agent_id``), a workflow (``workflow_id``)
+        or checks a guardrail policy (``policy_id``: no model, no cost, nothing to acknowledge; a case's expected output is like ``{"action": "block"}``).
 
         ``target_type`` is worked out from which of those you pass, and may be given to be explicit. A suite takes only its own kind's fields.
 
@@ -470,19 +471,21 @@ class EvalSuitesResource:
         — blocks promotion when a run's aggregate outcome/pass-rate/mean-score misses a threshold.
         See EvalRun.gate_decision on the runs this suite produces.
         """
-        kind = target_type or ("agent" if agent_id else "workflow" if workflow_id else "intent")
-        if kind not in ("intent", "agent", "workflow"):
-            raise ValueError('target_type must be "intent", "agent" or "workflow".')
-        needs = {"intent": "domain_key and intent_key", "agent": "agent_id", "workflow": "workflow_id"}[kind]
-        have = {"intent": bool(domain_key and intent_key), "agent": bool(agent_id), "workflow": bool(workflow_id)}[kind]
+        kind = target_type or ("agent" if agent_id else "workflow" if workflow_id else "guardrail_policy" if policy_id else "intent")
+        if kind not in ("intent", "agent", "workflow", "guardrail_policy"):
+            raise ValueError('target_type must be "intent", "agent", "workflow" or "guardrail_policy".')
+        needs = {"intent": "domain_key and intent_key", "agent": "agent_id", "workflow": "workflow_id", "guardrail_policy": "policy_id"}[kind]
+        have = {"intent": bool(domain_key and intent_key), "agent": bool(agent_id), "workflow": bool(workflow_id), "guardrail_policy": bool(policy_id)}[kind]
         if not have:
             raise ValueError(f"A {kind} suite needs {needs}.")
-        stray = {"intent": agent_id or workflow_id, "agent": workflow_id or domain_key or intent_key, "workflow": agent_id or domain_key or intent_key}[kind]
+        stray = {"intent": agent_id or workflow_id or policy_id, "agent": workflow_id or policy_id or domain_key or intent_key, "workflow": agent_id or policy_id or domain_key or intent_key, "guardrail_policy": agent_id or workflow_id or domain_key or intent_key}[kind]
         if stray:
             raise ValueError(f"A {kind} suite takes only {needs}, not the fields of another kind.")
         body: Dict[str, Any] = {"name": name, "dataset_id": dataset_id}
         if kind == "intent":
             body.update({"domain_key": domain_key, "intent_key": intent_key})
+        elif kind == "guardrail_policy":
+            body.update({"target_type": kind, "policy_id": policy_id})
         else:
             body.update({"target_type": kind, "agent_id" if kind == "agent" else "workflow_id": agent_id or workflow_id})
         optional = {

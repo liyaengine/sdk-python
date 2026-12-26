@@ -158,10 +158,52 @@ class GuardrailPolicyVersionsResource:
         return GuardrailPolicy._from_dict(cast(Dict[str, Any], data)["policy"])
 
 
+class GuardrailGateResource:
+    """The workspace's publish gate and its approval for changes that lower protection. Off by default."""
+
+    def __init__(self, http: HttpClient) -> None:
+        self._http = http
+
+    def get(self) -> Dict[str, Any]:
+        """``{"enabled": bool, "scope": "critical"|"all", "weakening": "off"|"confirm"|"owner"}``."""
+        data = self._http.get("/v1/guardrail-policies/gate")
+        return cast(Dict[str, Any], cast(Dict[str, Any], data)["gate"])
+
+    def set(self, *, enabled: Optional[bool] = None, scope: Optional[str] = None, weakening: Optional[str] = None) -> Dict[str, Any]:
+        """Only the fields you give change. With the gate on, a change that makes a counted test case fail is refused
+        (409 ``GUARDRAIL_GATE_FAILED``). ``weakening`` is what a change that lowers protection needs: nothing extra, a
+        confirmation with a reason, or an owner (an API key is never an owner)."""
+        body = {k: v for k, v in {"enabled": enabled, "scope": scope, "weakening": weakening}.items() if v is not None}
+        data = self._http.put("/v1/guardrail-policies/gate", body)
+        return cast(Dict[str, Any], cast(Dict[str, Any], data)["gate"])
+
+
+class GuardrailStarterPacksResource:
+    """Ready-made test sets: safety floor, everyday requests, personal data, prompt injection, children and teens."""
+
+    def __init__(self, http: HttpClient) -> None:
+        self._http = http
+
+    def list(self) -> List[Dict[str, Any]]:
+        data = self._http.get("/v1/guardrail-policies/starter-packs")
+        return cast(List[Dict[str, Any]], cast(Dict[str, Any], data)["packs"])
+
+    def import_pack(self, pack_id: str, *, policy_id: Optional[str] = None, name: Optional[str] = None) -> Dict[str, Any]:
+        """Makes the pack an evaluation dataset you own. With ``policy_id``, also creates a suite that checks that policy with it."""
+        body: Dict[str, Any] = {}
+        if policy_id is not None:
+            body["policyId"] = policy_id
+        if name is not None:
+            body["name"] = name
+        return cast(Dict[str, Any], self._http.post(f"/v1/guardrail-policies/starter-packs/{quote(pack_id)}/import", body))
+
+
 class GuardrailPoliciesResource:
     def __init__(self, http: HttpClient) -> None:
         self._http = http
         self.versions = GuardrailPolicyVersionsResource(http)
+        self.gate = GuardrailGateResource(http)
+        self.starter_packs = GuardrailStarterPacksResource(http)
 
     def list(self) -> List[GuardrailPolicy]:
         data = self._http.get("/v1/guardrail-policies")
@@ -189,8 +231,12 @@ class GuardrailPoliciesResource:
     def update(
         self, id: str, *, name: Optional[str] = None, description: Optional[str] = None,
         config: Optional[Dict[str, Any]] = None, is_active: Optional[bool] = None,
+        acknowledge_weakening: Optional[bool] = None, weakening_reason: Optional[str] = None,
     ) -> GuardrailPolicy:
-        """Every update snapshots a new version automatically (a no-op save is skipped)."""
+        """Every update snapshots a new version automatically (a no-op save is skipped).
+
+        When the workspace asks for a confirmation before a change that lowers protection, the API answers 409
+        ``WEAKENING_NOT_CONFIRMED`` until you pass ``acknowledge_weakening=True`` and a ``weakening_reason``."""
         body: Dict[str, Any] = {}
         if name is not None:
             body["name"] = name
@@ -200,6 +246,10 @@ class GuardrailPoliciesResource:
             body["config"] = config
         if is_active is not None:
             body["is_active"] = is_active
+        if acknowledge_weakening is not None:
+            body["acknowledge_weakening"] = acknowledge_weakening
+        if weakening_reason is not None:
+            body["weakening_reason"] = weakening_reason
         data = self._http.patch(f"/v1/guardrail-policies/{quote(id)}", body)
         return GuardrailPolicy._from_dict(cast(Dict[str, Any], data)["policy"])
 
@@ -250,3 +300,42 @@ class GuardrailPoliciesResource:
             body["grounding_source_text"] = grounding_source_text
         data = self._http.post("/v1/guardrail-policies/test", body)
         return TestGuardrailPolicyResult._from_dict(cast(Dict[str, Any], data))
+
+    def tests(self, id: str) -> Dict[str, Any]:
+        """How the policy is tested: its suites, the last run of each, the gate, and where each lives in the Evaluation Studio.
+        Test cases are ordinary evaluation cases; a suite whose target is a guardrail policy runs them through the policy's own
+        checks, with no model and no cost."""
+        return cast(Dict[str, Any], self._http.get(f"/v1/guardrail-policies/{quote(id)}/tests"))
+
+    def draft_run(self, id: str, *, config: Optional[Dict[str, Any]] = None, dataset_id: Optional[str] = None,
+                  cases: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        """Try a draft on the policy's test cases without saving it, next to what the saved policy does. Leave ``config`` out to run
+        the saved policy. Nothing is stored."""
+        body = {k: v for k, v in {"config": config, "dataset_id": dataset_id, "cases": cases}.items() if v is not None}
+        return cast(Dict[str, Any], self._http.post(f"/v1/guardrail-policies/{quote(id)}/draft-run", body))
+
+    def impact(self, id: str, *, config: Optional[Dict[str, Any]] = None, days: Optional[int] = None) -> Dict[str, Any]:
+        """Replay up to 400 recent real messages (1 to 30 days of stored traces) through a draft and the saved policy, and report how
+        many decisions change and in which direction. Nothing is saved."""
+        body = {k: v for k, v in {"config": config, "days": days}.items() if v is not None}
+        return cast(Dict[str, Any], self._http.post(f"/v1/guardrail-policies/{quote(id)}/impact", body))
+
+    def mark_impact(self, id: str, marks: List[Dict[str, str]], *, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Turn messages from an impact preview into test cases. Each mark is ``{"message_id": ..., "verdict": "right"|"wrong"}``;
+        you send ids, never text. Up to 100 at a time."""
+        body: Dict[str, Any] = {"marks": marks}
+        if config is not None:
+            body["config"] = config
+        return cast(Dict[str, Any], self._http.post(f"/v1/guardrail-policies/{quote(id)}/impact/mark", body))
+
+    def upgrade_defaults(self, id: str, *, apply: bool = False, acknowledge_weakening: Optional[bool] = None,
+                         weakening_reason: Optional[str] = None) -> Dict[str, Any]:
+        """Move an existing policy to the defaults a new project starts with. By default only says what would change
+        (``changes``, ``applied: False``); ``apply=True`` saves it through the same gate and approval as any change.
+        Only settings you have not chosen are changed."""
+        body: Dict[str, Any] = {"apply": apply}
+        if acknowledge_weakening is not None:
+            body["acknowledge_weakening"] = acknowledge_weakening
+        if weakening_reason is not None:
+            body["weakening_reason"] = weakening_reason
+        return cast(Dict[str, Any], self._http.post(f"/v1/guardrail-policies/{quote(id)}/upgrade-defaults", body))
