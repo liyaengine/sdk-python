@@ -24,10 +24,14 @@ class GuardrailCheckUsage:
     cost_usd: float
     input_tokens: int = 0
     output_tokens: int = 0
+    # Policy model calls still running when the response was sent (a rule that stops a message early can return before the model answers;
+    # the call still finishes and is billed to the project), and whether the figures above include everything.
+    model_calls_pending: int = 0
+    cost_complete: bool = True
 
     @classmethod
     def _from_dict(cls, data: Dict[str, Any]) -> "GuardrailCheckUsage":
-        return cls(items=data["items"], characters=data["characters"], model_calls=data["model_calls"], cost_usd=data["cost_usd"], input_tokens=data.get("input_tokens", 0), output_tokens=data.get("output_tokens", 0))
+        return cls(items=data["items"], characters=data["characters"], model_calls=data["model_calls"], cost_usd=data["cost_usd"], input_tokens=data.get("input_tokens", 0), output_tokens=data.get("output_tokens", 0), model_calls_pending=data.get("model_calls_pending", 0), cost_complete=data.get("cost_complete", True))
 
 
 @dataclass(frozen=True)
