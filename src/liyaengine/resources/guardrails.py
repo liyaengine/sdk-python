@@ -18,13 +18,16 @@ GuardrailAction = Literal["allow", "flag", "modify", "block"]
 class GuardrailCheckUsage:
     items: int
     characters: int
-    # The rules call no model.
+    # Policy model calls this check made. The rules call no model, so this is 0 unless the platform has the policy model on.
     model_calls: int
+    # What those calls cost at the model's list price. It is also added to the project's usage and monthly cost.
     cost_usd: float
+    input_tokens: int = 0
+    output_tokens: int = 0
 
     @classmethod
     def _from_dict(cls, data: Dict[str, Any]) -> "GuardrailCheckUsage":
-        return cls(items=data["items"], characters=data["characters"], model_calls=data["model_calls"], cost_usd=data["cost_usd"])
+        return cls(items=data["items"], characters=data["characters"], model_calls=data["model_calls"], cost_usd=data["cost_usd"], input_tokens=data.get("input_tokens", 0), output_tokens=data.get("output_tokens", 0))
 
 
 @dataclass(frozen=True)
